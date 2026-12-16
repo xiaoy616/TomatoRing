@@ -80,7 +80,7 @@ struct TimerView: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.seal")
                     .font(.system(size: 10))
-                Text("今日 \(stats.today.pomodoros) 个番茄 · \(formatMinutes(stats.today.focusMinutes))")
+                Text("今日 \(stats.today.pomodoros) 个番茄 · \(formatMinutes(Int((Double(stats.today.focusSeconds) / 60).rounded())))")
                     .font(.system(size: 11))
             }
             .foregroundStyle(.secondary)

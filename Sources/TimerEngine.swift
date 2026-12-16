@@ -138,16 +138,19 @@ final class TimerEngine: ObservableObject {
         notifyUpdate()
     }
 
-    /// 结束正计时并记入统计
+    /// 结束正计时并记入统计（按秒记录，不足一分钟的短会话也保留）
     func finishCountUp() {
         guard isCountUp, isActive else { return }
         let elapsed = countUpElapsed
         stopTimer()
         remaining = elapsed
-        let minutes = Int((elapsed / 60).rounded())
-        if minutes >= 1 {
-            stats.addCountUp(minutes: minutes)
-            Notifier.shared.post(title: "正计时结束", body: "已专注 \(minutes) 分钟")
+        let seconds = Int(elapsed.rounded())
+        if seconds > 0 {
+            stats.addCountUp(seconds: seconds)
+            let body = seconds >= 60
+                ? "已专注 \(Int((Double(seconds) / 60).rounded())) 分钟"
+                : "已专注 \(seconds) 秒"
+            Notifier.shared.post(title: "正计时结束", body: body)
         }
         Sound.play()
         abandon()
@@ -246,21 +249,26 @@ final class TimerEngine: ObservableObject {
     private func finishPhase(overshoot: Double) {
         stopTimer()
         let finished = phase
-
-        // 睡眠/休眠导致大幅超时，就不连续推进，直接回到空闲
-        if overshoot > 180 {
-            abandon()
-            return
-        }
+        // 睡眠/休眠导致大幅超时：这轮仍计入统计，但不再连续推进
+        let sleptThrough = overshoot > 180
 
         switch finished {
         case .work:
             completedInSet += 1
-            stats.addPomodoro(minutes: settings.workMinutes)
+            // 用启动时定下的时长（total），中途改设置不会影响这轮记录
+            stats.addPomodoro(seconds: max(1, Int(total.rounded())))
+            if sleptThrough {
+                abandon()
+                return
+            }
             Sound.play()
             startRest()
         case .shortRest, .longRest:
-            stats.addRest()
+            stats.addRest(seconds: max(1, Int(total.rounded())), long: finished == .longRest)
+            if sleptThrough {
+                abandon()
+                return
+            }
             Sound.play()
             AppDelegate.shared?.yieldFrontmostForNotification()
             Notifier.shared.post(
