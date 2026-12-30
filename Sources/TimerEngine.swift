@@ -2,31 +2,29 @@ import AppKit
 import Combine
 import Foundation
 
-/// 番茄钟核心：idle → work → rest → (work | idle) 的状态机 + 基于结束时刻的计时。
+/// 专注环核心：idle → work → rest → (work | idle) 的状态机 + 基于结束时刻的计时。
 final class TimerEngine: ObservableObject {
     static let shared = TimerEngine()
 
     enum Phase: Equatable {
         case idle
         case work
-        case shortRest
-        case longRest
+        case rest
 
-        var isRest: Bool { self == .shortRest || self == .longRest }
+        var isRest: Bool { self == .rest }
 
         var title: String {
             switch self {
             case .idle: return "待开始"
             case .work: return "专注"
-            case .shortRest: return "短休息"
-            case .longRest: return "长休息"
+            case .rest: return "休息"
             }
         }
 
         var accent: NSColor {
             switch self {
             case .work, .idle: return .ringGreen
-            case .shortRest, .longRest: return .ringBlue
+            case .rest: return .ringBlue
             }
         }
     }
@@ -35,7 +33,6 @@ final class TimerEngine: ObservableObject {
     @Published private(set) var paused = false
     @Published private(set) var remaining: Double = 0
     @Published private(set) var total: Double = 0
-    @Published private(set) var completedInSet: Int = 0
 
     /// 0…1，已过去的比例（圆环填充量）
     var progress: Double {
@@ -50,7 +47,14 @@ final class TimerEngine: ObservableObject {
     var isActive: Bool { phase != .idle }
     var isRunning: Bool { isActive && !paused }
     var isCountUp: Bool { settings.countUpMode }
-    var timeText: String { formatDuration(remaining) }
+
+    var timeText: String {
+        if phase == .idle {
+            if isCountUp { return formatDuration(0) }
+            return formatDuration(Double(max(1, settings.workMinutes) * 60))
+        }
+        return formatDuration(remaining)
+    }
 
     /// 每次 tick 或状态变化后通知外部刷新菜单栏
     var onUpdate: (() -> Void)?
@@ -61,8 +65,14 @@ final class TimerEngine: ObservableObject {
     private var timer: DispatchSourceTimer?
     private var countUpStart: Date?
     private var countUpAccumulated: Double = 0
-    /// 正计时一圈的长度：一小时
-    private let countUpLapSeconds: Double = 3600
+    /// 正计时一圈的长度（来自设置）
+    private var countUpLapSeconds: Double {
+        Double(max(1, settings.countUpLapMinutes)) * 60
+    }
+
+    /// 当前专注会话的有效时间段（暂停不计入）
+    private var focusSegments: [FocusSegment] = []
+    private var segmentStart: Date?
 
     private init() {}
 
@@ -85,7 +95,7 @@ final class TimerEngine: ObservableObject {
     /// 休息中 → 直接进入下一轮专注；专注中 → 放弃本轮
     func skip() {
         switch phase {
-        case .shortRest, .longRest:
+        case .rest:
             startWork()
         case .work:
             abandon()
@@ -98,10 +108,31 @@ final class TimerEngine: ObservableObject {
         abandon()
     }
 
+    // MARK: - 时间段记录
+
+    private func openSegment() {
+        guard segmentStart == nil else { return }
+        segmentStart = Date()
+    }
+
+    private func closeSegment(at end: Date = Date()) {
+        if let start = segmentStart, end > start {
+            focusSegments.append(FocusSegment(start: start, end: end))
+        }
+        segmentStart = nil
+    }
+
+    private func resetSegments() {
+        focusSegments = []
+        segmentStart = nil
+    }
+
     // MARK: - 状态迁移
 
     private func startWork() {
         phase = .work
+        resetSegments()
+        openSegment()
         begin(seconds: Double(max(1, settings.workMinutes)) * 60)
     }
 
@@ -114,6 +145,8 @@ final class TimerEngine: ObservableObject {
         countUpStart = Date()
         remaining = 0
         paused = false
+        resetSegments()
+        openSegment()
         startTimer()
         notifyUpdate()
     }
@@ -123,6 +156,7 @@ final class TimerEngine: ObservableObject {
     }
 
     private func pauseCountUp() {
+        closeSegment()
         countUpAccumulated = countUpElapsed
         countUpStart = nil
         paused = true
@@ -134,6 +168,7 @@ final class TimerEngine: ObservableObject {
     private func resumeCountUp() {
         countUpStart = Date()
         paused = false
+        openSegment()
         startTimer()
         notifyUpdate()
     }
@@ -142,11 +177,12 @@ final class TimerEngine: ObservableObject {
     func finishCountUp() {
         guard isCountUp, isActive else { return }
         let elapsed = countUpElapsed
+        closeSegment(at: Date())
         stopTimer()
         remaining = elapsed
         let seconds = Int(elapsed.rounded())
         if seconds > 0 {
-            stats.addCountUp(seconds: seconds)
+            stats.addCountUp(seconds: seconds, segments: focusSegments)
             let body = seconds >= 60
                 ? "已专注 \(Int((Double(seconds) / 60).rounded())) 分钟"
                 : "已专注 \(seconds) 秒"
@@ -157,12 +193,10 @@ final class TimerEngine: ObservableObject {
     }
 
     private func startRest() {
-        let useLong = completedInSet >= max(2, settings.longRestEvery)
-        phase = useLong ? .longRest : .shortRest
-        let seconds = Double(useLong ? settings.longRestMinutes : settings.shortRestMinutes) * 60
-        if useLong { completedInSet = 0 }
-        let restText = useLong ? "长休息 \(settings.longRestMinutes) 分钟" : "休息 \(settings.shortRestMinutes) 分钟"
-        begin(seconds: max(60, seconds))
+        phase = .rest
+        let seconds = Double(max(1, settings.restMinutes)) * 60
+        let restText = "休息 \(settings.restMinutes) 分钟"
+        begin(seconds: seconds)
         AppDelegate.shared?.yieldFrontmostForNotification()
         Notifier.shared.post(
             title: "专注完成",
@@ -180,7 +214,7 @@ final class TimerEngine: ObservableObject {
         endsAt = nil
         countUpStart = nil
         countUpAccumulated = 0
-        completedInSet = 0
+        resetSegments()
         notifyUpdate()
     }
 
@@ -194,6 +228,7 @@ final class TimerEngine: ObservableObject {
     }
 
     private func pause() {
+        if phase == .work { closeSegment() }
         remaining = liveRemaining
         endsAt = nil
         paused = true
@@ -203,6 +238,7 @@ final class TimerEngine: ObservableObject {
 
     private func resume() {
         guard remaining > 0 else { return }
+        if phase == .work { openSegment() }
         endsAt = Date().addingTimeInterval(remaining)
         paused = false
         startTimer()
@@ -254,17 +290,19 @@ final class TimerEngine: ObservableObject {
 
         switch finished {
         case .work:
-            completedInSet += 1
-            // 用启动时定下的时长（total），中途改设置不会影响这轮记录
-            stats.addPomodoro(seconds: max(1, Int(total.rounded())))
+            let finishDate = endsAt ?? Date()
+            closeSegment(at: finishDate)
+            let segments = focusSegments
+            resetSegments()
+            stats.addCountdown(seconds: max(1, Int(total.rounded())), segments: segments)
             if sleptThrough {
                 abandon()
                 return
             }
             Sound.play()
             startRest()
-        case .shortRest, .longRest:
-            stats.addRest(seconds: max(1, Int(total.rounded())), long: finished == .longRest)
+        case .rest:
+            stats.addRest(seconds: max(1, Int(total.rounded())))
             if sleptThrough {
                 abandon()
                 return
@@ -298,7 +336,7 @@ final class TimerEngine: ObservableObject {
         return phase.title
     }
 
-    /// 正计时已完成的整小时数（第几圈之后）
+    /// 正计时已完成的圈数（每满一圈显示一次）
     var countUpHours: Int {
         guard isCountUp else { return 0 }
         return max(0, Int(remaining / countUpLapSeconds))
@@ -306,9 +344,9 @@ final class TimerEngine: ObservableObject {
 
     var sessionText: String {
         if isCountUp {
-            return "每小时一圈"
+            return "每 \(settings.countUpLapMinutes) 分钟一圈"
         }
-        return "\(min(completedInSet + (phase == .work ? 1 : 0), max(2, settings.longRestEvery))) / \(max(2, settings.longRestEvery))"
+        return "专注 \(settings.workMinutes) 分钟 · 休息 \(settings.restMinutes) 分钟"
     }
 
     var primaryActionTitle: String {

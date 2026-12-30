@@ -10,7 +10,7 @@ final class LoginItem: ObservableObject {
     @Published private(set) var message: String?
 
     private let defaults = UserDefaults.standard
-    private let agentLabel = "local.tomatoring.loginitem"
+    private let agentLabel = "local.focusloop.loginitem"
 
     private var agentURL: URL {
         FileManager.default.homeDirectoryForCurrentUser

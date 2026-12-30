@@ -8,9 +8,8 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 group("时长") {
                     NumberRow(title: "专注", value: $settings.workMinutes, range: 1...180)
-                    NumberRow(title: "短休息", value: $settings.shortRestMinutes, range: 1...60)
-                    NumberRow(title: "长休息", value: $settings.longRestMinutes, range: 1...120)
-                    NumberRow(title: "长休息间隔", value: $settings.longRestEvery, range: 2...12, unit: "个番茄")
+                    NumberRow(title: "休息", value: $settings.restMinutes, range: 1...120)
+                    NumberRow(title: "正计时一圈", value: $settings.countUpLapMinutes, range: 1...1440)
                 }
 
                 group("启动") {
@@ -28,7 +27,7 @@ struct SettingsView: View {
                     ToggleRow(title: "休息后停止", isOn: $settings.stopAfterRest)
                 }
 
-                Text("番茄环 1.0")
+                Text("专注环 1.5")
                     .font(.system(size: 9))
                     .foregroundStyle(.tertiary)
                     .padding(.top, 2)

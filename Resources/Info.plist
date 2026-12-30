@@ -5,31 +5,31 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh_CN</string>
 	<key>CFBundleDisplayName</key>
-	<string>番茄环</string>
+	<string>专注环</string>
 	<key>CFBundleExecutable</key>
-	<string>TomatoRing</string>
+	<string>FocusLoop</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>local.tomatoring</string>
+	<string>local.focusloop</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>番茄环</string>
+	<string>专注环</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.4</string>
+	<string>1.5</string>
 	<key>CFBundleVersion</key>
-	<string>5</string>
+	<string>6</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>local.tomatoring</string>
+			<string>local.focusloop</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>tomatoring</string>
+				<string>focusloop</string>
 			</array>
 		</dict>
 	</array>
@@ -40,6 +40,6 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>本地自用版本。参考 TomatoBar (MIT) 的交互设计，代码独立实现。</string>
+	<string>专注环 FocusLoop</string>
 </dict>
 </plist>

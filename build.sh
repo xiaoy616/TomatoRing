@@ -1,14 +1,14 @@
 #!/bin/bash
 #
-# 只用 Command Line Tools 构建番茄环（不需要完整 Xcode）。
-# 用法：./build.sh            构建到 build/TomatoRing.app
+# 只用 Command Line Tools 构建专注环 FocusLoop（不需要完整 Xcode）。
+# 用法：./build.sh            构建到 build/FocusLoop.app
 #      ./build.sh --install  构建并安装到 ~/Applications
 #
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP_PATH="build/TomatoRing.app"
-BIN_NAME="TomatoRing"
+APP_PATH="build/FocusLoop.app"
+BIN_NAME="FocusLoop"
 MIN_MACOS="13.0"
 SDK="$(xcrun --show-sdk-path)"
 
@@ -45,7 +45,7 @@ echo "==> 完成: $(pwd)/$APP_PATH"
 
 if [ "${1:-}" = "--install" ]; then
   mkdir -p "$HOME/Applications"
-  rm -rf "$HOME/Applications/TomatoRing.app"
-  cp -R "$APP_PATH" "$HOME/Applications/TomatoRing.app"
-  echo "==> 已安装到 ~/Applications/TomatoRing.app"
+  rm -rf "$HOME/Applications/FocusLoop.app"
+  cp -R "$APP_PATH" "$HOME/Applications/FocusLoop.app"
+  echo "==> 已安装到 ~/Applications/FocusLoop.app"
 fi

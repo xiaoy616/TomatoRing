@@ -11,10 +11,10 @@ VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Resourc
 ./build.sh
 
 mkdir -p dist
-ZIP="dist/TomatoRing-${VERSION}.zip"
+ZIP="dist/FocusLoop-${VERSION}.zip"
 rm -f "$ZIP" "$ZIP.sha256"
 
-ditto -c -k --sequesterRsrc --keepParent build/TomatoRing.app "$ZIP"
+ditto -c -k --sequesterRsrc --keepParent build/FocusLoop.app "$ZIP"
 shasum -a 256 "$ZIP" | tee "$ZIP.sha256"
 
-echo "==> dist/TomatoRing-${VERSION}.zip  ($(du -h "$ZIP" | cut -f1))"
+echo "==> dist/FocusLoop-${VERSION}.zip  ($(du -h "$ZIP" | cut -f1))"

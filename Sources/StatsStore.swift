@@ -2,13 +2,12 @@ import Foundation
 import Combine
 
 struct DayStat: Codable {
-    var pomodoros: Int = 0
+    var countdownSessions: Int = 0
     var focusMinutes: Int = 0
     var rests: Int = 0
     var countUpSessions: Int = 0
     var countUpMinutes: Int = 0
     var restMinutes: Int = 0
-    var longRests: Int = 0
     /// 以秒为准的精确累计，避免多次短会话各自四舍五入造成误差
     var focusSeconds: Int = 0
     var countUpSeconds: Int = 0
@@ -17,20 +16,28 @@ struct DayStat: Codable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case pomodoros, focusMinutes, rests, countUpSessions, countUpMinutes
-        case restMinutes, longRests, focusSeconds, countUpSeconds, restSeconds
+        case countdownSessions, focusMinutes, rests, countUpSessions, countUpMinutes
+        case restMinutes, focusSeconds, countUpSeconds, restSeconds
     }
 
-    /// 兼容旧数据：没有秒/休息细分字段时从分钟字段推算
+    private struct AnyKey: CodingKey {
+        var stringValue: String
+        var intValue: Int?
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { self.intValue = intValue; self.stringValue = String(intValue) }
+    }
+
+    /// 兼容旧数据：从旧的 pomodoros 字段、分钟字段推算
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        pomodoros = try container.decodeIfPresent(Int.self, forKey: .pomodoros) ?? 0
+        let legacy = try? decoder.container(keyedBy: AnyKey.self)
+        let legacyCountdown = (try? legacy?.decodeIfPresent(Int.self, forKey: AnyKey(stringValue: "pomodoros")!)) ?? 0
+        countdownSessions = try container.decodeIfPresent(Int.self, forKey: .countdownSessions) ?? legacyCountdown
         focusMinutes = try container.decodeIfPresent(Int.self, forKey: .focusMinutes) ?? 0
         rests = try container.decodeIfPresent(Int.self, forKey: .rests) ?? 0
         countUpSessions = try container.decodeIfPresent(Int.self, forKey: .countUpSessions) ?? 0
         countUpMinutes = try container.decodeIfPresent(Int.self, forKey: .countUpMinutes) ?? 0
         restMinutes = try container.decodeIfPresent(Int.self, forKey: .restMinutes) ?? 0
-        longRests = try container.decodeIfPresent(Int.self, forKey: .longRests) ?? 0
         focusSeconds = try container.decodeIfPresent(Int.self, forKey: .focusSeconds) ?? focusMinutes * 60
         countUpSeconds = try container.decodeIfPresent(Int.self, forKey: .countUpSeconds) ?? countUpMinutes * 60
         restSeconds = try container.decodeIfPresent(Int.self, forKey: .restSeconds) ?? restMinutes * 60
@@ -42,10 +49,25 @@ struct DayStat: Codable {
         restMinutes = Int((Double(restSeconds) / 60).rounded())
     }
 
-    var hasFocus: Bool { pomodoros > 0 || countUpSessions > 0 || focusSeconds > 0 }
-    var hasAnyActivity: Bool { hasFocus || rests > 0 || restSeconds > 0 }
-    var shortRests: Int { max(0, rests - longRests) }
+    var hasFocus: Bool { countdownSessions > 0 || countUpSessions > 0 || focusSeconds > 0 }
     var countdownSeconds: Int { max(0, focusSeconds - countUpSeconds) }
+}
+
+enum FocusKind: String, Codable {
+    case countdown
+    case countUp
+}
+
+struct FocusSegment {
+    let start: Date
+    let end: Date
+}
+
+struct FocusRecord: Codable, Identifiable {
+    var id: UUID = UUID()
+    var start: Date
+    var end: Date
+    var kind: FocusKind
 }
 
 struct DayEntry: Identifiable {
@@ -54,22 +76,37 @@ struct DayEntry: Identifiable {
     let stat: DayStat
 }
 
-/// 按天累计的专注统计，存成一个小 JSON 文件。
+/// 按天累计的专注统计 + 专注时间段，存成两个小 JSON 文件。
 final class StatsStore: ObservableObject {
     static let shared = StatsStore()
 
     @Published private(set) var days: [String: DayStat] = [:]
+    @Published private(set) var records: [FocusRecord] = []
 
     private let fileURL: URL
+    private let recordsURL: URL
     private let keyFormatter: DateFormatter
 
     private init() {
         let base = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)
             .first ?? URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support")
-        let dir = base.appendingPathComponent("TomatoRing", isDirectory: true)
+        let dir = base.appendingPathComponent("FocusLoop", isDirectory: true)
+        let legacyDir = base.appendingPathComponent("TomatoRing", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        // 首次运行时迁移旧版统计数据
+        for name in ["stats.json", "records.json"] {
+            let target = dir.appendingPathComponent(name)
+            let source = legacyDir.appendingPathComponent(name)
+            if !FileManager.default.fileExists(atPath: target.path),
+               FileManager.default.fileExists(atPath: source.path) {
+                try? FileManager.default.copyItem(at: source, to: target)
+            }
+        }
+
         fileURL = dir.appendingPathComponent("stats.json")
+        recordsURL = dir.appendingPathComponent("records.json")
 
         keyFormatter = DateFormatter()
         keyFormatter.dateFormat = "yyyy-MM-dd"
@@ -77,6 +114,7 @@ final class StatsStore: ObservableObject {
         keyFormatter.timeZone = .current
 
         load()
+        loadRecords()
     }
 
     // MARK: - 读取
@@ -86,26 +124,23 @@ final class StatsStore: ObservableObject {
     var totalFocusSeconds: Int { days.values.reduce(0) { $0 + $1.focusSeconds } }
     var totalCountUpSeconds: Int { days.values.reduce(0) { $0 + $1.countUpSeconds } }
     var totalRestSeconds: Int { days.values.reduce(0) { $0 + $1.restSeconds } }
-    var totalRestSessions: Int { days.values.reduce(0) { $0 + $1.rests } }
-    var totalLongRests: Int { days.values.reduce(0) { $0 + $1.longRests } }
-    var totalRestMinutes: Int { Int((Double(totalRestSeconds) / 60).rounded()) }
     var totalFocusMinutes: Int { Int((Double(totalFocusSeconds) / 60).rounded()) }
     var totalCountUpMinutes: Int { Int((Double(totalCountUpSeconds) / 60).rounded()) }
-    var totalPomodoros: Int { days.values.reduce(0) { $0 + $1.pomodoros } }
+    var totalRestMinutes: Int { Int((Double(totalRestSeconds) / 60).rounded()) }
+    var totalCountdownSessions: Int { days.values.reduce(0) { $0 + $1.countdownSessions } }
     var totalCountUpSessions: Int { days.values.reduce(0) { $0 + $1.countUpSessions } }
+    var totalSessions: Int { totalCountdownSessions + totalCountUpSessions }
+    var totalRestSessions: Int { days.values.reduce(0) { $0 + $1.rests } }
 
     /// 记录天数：有任何专注或休息记录的日子
-    var activeDays: Int { days.values.filter { $0.hasAnyActivity }.count }
+    var activeDays: Int {
+        days.values.filter { $0.hasFocus || $0.rests > 0 || $0.restSeconds > 0 }.count
+    }
     var focusDays: Int { days.values.filter { $0.hasFocus }.count }
     var averageFocusMinutes: Int {
         guard focusDays > 0 else { return 0 }
         return Int((Double(totalFocusMinutes) / Double(focusDays)).rounded())
     }
-
-    /// 最近 7 天（含今天）的合计
-    var weekFocusSeconds: Int { recent(7).reduce(0) { $0 + $1.stat.focusSeconds } }
-    var weekPomodoros: Int { recent(7).reduce(0) { $0 + $1.stat.pomodoros } }
-    var weekCountUpSessions: Int { recent(7).reduce(0) { $0 + $1.stat.countUpSessions } }
 
     /// 连续专注天数（今天没有记录时从昨天往前数）
     var currentStreak: Int {
@@ -147,51 +182,76 @@ final class StatsStore: ObservableObject {
     private var focusDayDates: [Date] {
         let calendar = Calendar.current
         return days.filter { $0.value.hasFocus }.compactMap { key, _ in
+            keyFormatter.timeZone = .current
             guard let date = keyFormatter.date(from: key) else { return nil }
             return calendar.startOfDay(for: date)
         }
     }
 
-    /// 最近 count 天
-    func recent(_ count: Int = 7) -> [DayEntry] {
+    /// 一个指定日期的统计
+    func entry(for date: Date) -> DayEntry {
         let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
+        let day = calendar.startOfDay(for: date)
+        let key = keyFormatter.string(from: day)
+        return DayEntry(id: key, date: day, stat: days[key] ?? DayStat())
+    }
+
+    /// 截止到 end 的最近 count 天（含 end 当天）
+    func entries(daysEnding end: Date, count: Int) -> [DayEntry] {
+        let calendar = Calendar.current
+        let endDay = calendar.startOfDay(for: end)
         return (0..<count).reversed().compactMap { offset -> DayEntry? in
-            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
-            let key = keyFormatter.string(from: date)
-            return DayEntry(id: key, date: date, stat: days[key] ?? DayStat())
+            guard let date = calendar.date(byAdding: .day, value: -offset, to: endDay) else { return nil }
+            return entry(for: date)
         }
+    }
+
+    func recent(_ count: Int = 7) -> [DayEntry] {
+        entries(daysEnding: Date(), count: count)
     }
 
     // MARK: - 写入
 
-    func addPomodoro(seconds: Int) {
+    /// 倒计时完成一轮
+    func addCountdown(seconds: Int, segments: [FocusSegment]) {
         mutate { stat in
-            stat.pomodoros += 1
+            stat.countdownSessions += 1
             stat.focusSeconds += max(0, seconds)
         }
+        appendRecords(segments, kind: .countdown)
     }
 
     /// 正计时结束：计入专注秒数，同时单独累计次数和正计时时长
-    func addCountUp(seconds: Int) {
+    func addCountUp(seconds: Int, segments: [FocusSegment]) {
         mutate { stat in
             stat.countUpSessions += 1
             stat.countUpSeconds += max(0, seconds)
             stat.focusSeconds += max(0, seconds)
         }
+        appendRecords(segments, kind: .countUp)
     }
 
-    func addRest(seconds: Int, long: Bool) {
+    func addRest(seconds: Int) {
         mutate { stat in
             stat.rests += 1
             stat.restSeconds += max(0, seconds)
-            if long { stat.longRests += 1 }
         }
     }
 
     func reset() {
         days = [:]
+        records = []
         save()
+        saveRecords()
+    }
+
+    private func appendRecords(_ segments: [FocusSegment], kind: FocusKind) {
+        let new = segments
+            .filter { $0.end > $0.start }
+            .map { FocusRecord(start: $0.start, end: $0.end, kind: kind) }
+        guard !new.isEmpty else { return }
+        records.append(contentsOf: new)
+        saveRecords()
     }
 
     private func mutate(_ change: (inout DayStat) -> Void) {
@@ -204,7 +264,8 @@ final class StatsStore: ObservableObject {
     }
 
     private func key(for date: Date) -> String {
-        keyFormatter.string(from: date)
+        keyFormatter.timeZone = .current
+        return keyFormatter.string(from: date)
     }
 
     // MARK: - 持久化
@@ -215,8 +276,19 @@ final class StatsStore: ObservableObject {
         days = decoded
     }
 
+    private func loadRecords() {
+        guard let data = try? Data(contentsOf: recordsURL) else { return }
+        guard let decoded = try? JSONDecoder().decode([FocusRecord].self, from: data) else { return }
+        records = decoded
+    }
+
     private func save() {
         guard let data = try? JSONEncoder().encode(days) else { return }
         try? data.write(to: fileURL, options: .atomic)
+    }
+
+    private func saveRecords() {
+        guard let data = try? JSONEncoder().encode(records) else { return }
+        try? data.write(to: recordsURL, options: .atomic)
     }
 }

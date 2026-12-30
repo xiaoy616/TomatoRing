@@ -86,16 +86,13 @@ extension NSColor {
     static let ringBlue = NSColor(calibratedRed: 0.24, green: 0.56, blue: 0.97, alpha: 1)
     /// 暂停：黄
     static let ringYellow = NSColor(calibratedRed: 0.93, green: 0.67, blue: 0.13, alpha: 1)
-    static let breakGreen = ringMint
 }
 
 extension Color {
     static let ringGreen = Color(red: 0.16, green: 0.74, blue: 0.44)
     static let ringMint = Color(red: 0.36, green: 0.84, blue: 0.58)
-    static let tomatoRed = Color(red: 0.91, green: 0.26, blue: 0.22)
     static let ringBlue = Color(red: 0.24, green: 0.56, blue: 0.97)
     static let ringYellow = Color(red: 0.93, green: 0.67, blue: 0.13)
-    static let breakGreen = ringMint
 }
 
 /// 轻量文件日志，便于排查通知等问题（也写到 unified log）。
@@ -104,7 +101,7 @@ enum AppLog {
         let base = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)
             .first ?? URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support")
-        let dir = base.appendingPathComponent("TomatoRing", isDirectory: true)
+        let dir = base.appendingPathComponent("FocusLoop", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("runtime.log")
     }()

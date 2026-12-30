@@ -4,7 +4,7 @@ extension TimerEngine.Phase {
     var color: Color {
         switch self {
         case .work, .idle: return .ringGreen
-        case .shortRest, .longRest: return .ringBlue
+        case .rest: return .ringBlue
         }
     }
 }
@@ -31,61 +31,74 @@ struct TimerView: View {
                 .foregroundStyle(.secondary)
                 .padding(.top, 12)
 
-            HStack(spacing: 8) {
-                Button {
-                    engine.toggle()
-                } label: {
-                    Text(engine.primaryActionTitle)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(engine.phase.color)
-                        )
-                        .contentShape(Rectangle())
+            if engine.isActive {
+                HStack(spacing: 8) {
+                    primaryButton
+                    secondaryButton
                 }
-                .buttonStyle(.plain)
-
-                Button {
-                    if countUpActive {
-                        engine.finishCountUp()
-                    } else if engine.phase.isRest {
-                        engine.skip()
-                    } else {
-                        abandonConfirm.trigger { engine.skip() }
-                    }
-                } label: {
-                    Text(secondaryTitle)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(abandonConfirm.pending ? Color.white : (engine.isActive ? Color.primary : Color.secondary))
-                        .frame(width: 92)
-                        .padding(.vertical, 9)
-                        .background(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(abandonConfirm.pending ? Color.red.opacity(0.85) : Color.primary.opacity(0.07))
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!engine.isActive)
-                .opacity(engine.isActive ? 1 : 0.45)
+                .padding(.horizontal, 16)
+                .padding(.top, 18)
+            } else {
+                primaryButton
+                    .frame(width: 160)
+                    .padding(.top, 18)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 18)
 
             Spacer(minLength: 12)
 
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.seal")
                     .font(.system(size: 10))
-                Text("今日 \(stats.today.pomodoros) 个番茄 · \(formatMinutes(Int((Double(stats.today.focusSeconds) / 60).rounded())))")
+                Text("今日 \(formatMinutes(Int((Double(stats.today.focusSeconds) / 60).rounded()))) · \(stats.today.countdownSessions + stats.today.countUpSessions) 次")
                     .font(.system(size: 11))
             }
             .foregroundStyle(.secondary)
             .padding(.bottom, 14)
         }
+    }
+
+    // MARK: - 按钮
+
+    private var primaryButton: some View {
+        Button {
+            engine.toggle()
+        } label: {
+            Text(engine.primaryActionTitle)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(engine.phase.color)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var secondaryButton: some View {
+        Button {
+            if countUpActive {
+                engine.finishCountUp()
+            } else if engine.phase.isRest {
+                engine.skip()
+            } else {
+                abandonConfirm.trigger { engine.skip() }
+            }
+        } label: {
+            Text(secondaryTitle)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(abandonConfirm.pending ? Color.white : Color.primary)
+                .frame(width: 92)
+                .padding(.vertical, 9)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(abandonConfirm.pending ? Color.red.opacity(0.85) : Color.primary.opacity(0.07))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - 计时方式

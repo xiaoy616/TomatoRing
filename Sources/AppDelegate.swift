@@ -264,7 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func menuShowSettings() { showPopover(tab: .settings) }
     @objc private func menuQuit() { NSApp.terminate(nil) }
 
-    // MARK: - URL 协议：tomatoring://startstop 等
+    // MARK: - URL 协议：focusloop://startstop 等
 
     private func registerURLHandler() {
         NSAppleEventManager.shared().setEventHandler(
@@ -278,7 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func handleURLEvent(_ event: NSAppleEventDescriptor, withReplyEvent _: NSAppleEventDescriptor) {
         guard let string = event.forKeyword(AEKeyword(keyDirectObject))?.stringValue,
               let url = URL(string: string),
-              url.scheme?.lowercased() == "tomatoring" else { return }
+              url.scheme?.lowercased() == "focusloop" else { return }
 
         switch url.host?.lowercased() {
         case "startstop", "toggle": engine.toggle()
